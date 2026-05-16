@@ -300,7 +300,7 @@ export default function ProductDialog({ product, open, onOpenChange }: ProductDi
             </div>
 
             <div className="space-y-4">
-              <FormLabel>Upload Product Images</FormLabel>
+              <label className="text-sm font-medium leading-none">Upload Product Images</label>
               
               <div 
                 className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-6 flex flex-col items-center justify-center gap-2 bg-muted/10 hover:bg-muted/20 transition-colors cursor-pointer"

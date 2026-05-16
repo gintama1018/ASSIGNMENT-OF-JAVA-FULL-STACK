@@ -2,6 +2,7 @@ import { Router } from "express";
 import { User } from "../models/User";
 import { Otp } from "../models/Otp";
 import { SendOtpBody, VerifyOtpBody } from "@workspace/api-zod";
+import { sendOtpEmail } from "../lib/email";
 
 const router = Router();
 
@@ -21,7 +22,10 @@ router.post("/auth/send-otp", async (req, res) => {
 
   await Otp.create({ identifier, otp, expiresAt });
 
-  req.log.info({ identifier, otp }, "OTP generated (dev mode - logged to console)");
+  const emailSent = await sendOtpEmail(identifier, otp);
+  if (!emailSent) {
+    req.log.info({ identifier, otp }, "OTP (email not configured — dev fallback)");
+  }
 
   return res.json({ message: "OTP sent successfully" });
 });
