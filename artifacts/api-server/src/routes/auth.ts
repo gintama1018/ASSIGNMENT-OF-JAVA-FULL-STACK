@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, usersTable, otpsTable } from "@workspace/db";
-import { eq, and, gt } from "drizzle-orm";
+import { User } from "../models/User";
+import { Otp } from "../models/Otp";
 import { SendOtpBody, VerifyOtpBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -19,9 +19,9 @@ router.post("/auth/send-otp", async (req, res) => {
   const otp = generateOtp();
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-  await db.insert(otpsTable).values({ identifier, otp, expiresAt });
+  await Otp.create({ identifier, otp, expiresAt });
 
-  req.log.info({ identifier, otp }, "OTP generated (dev mode - logged)");
+  req.log.info({ identifier, otp }, "OTP generated (dev mode - logged to console)");
 
   return res.json({ message: "OTP sent successfully" });
 });
@@ -34,48 +34,30 @@ router.post("/auth/verify-otp", async (req, res) => {
 
   const { identifier, otp } = parsed.data;
 
-  const otpRecord = await db
-    .select()
-    .from(otpsTable)
-    .where(
-      and(
-        eq(otpsTable.identifier, identifier),
-        eq(otpsTable.otp, otp),
-        eq(otpsTable.used, false),
-        gt(otpsTable.expiresAt, new Date()),
-      ),
-    )
-    .orderBy(otpsTable.createdAt)
-    .limit(1);
+  const otpRecord = await Otp.findOne({
+    identifier,
+    otp,
+    used: false,
+    expiresAt: { $gt: new Date() },
+  }).sort({ createdAt: 1 });
 
-  if (otpRecord.length === 0) {
+  if (!otpRecord) {
     return res.status(400).json({ error: "Invalid or expired OTP" });
   }
 
-  await db
-    .update(otpsTable)
-    .set({ used: true })
-    .where(eq(otpsTable.id, otpRecord[0].id));
+  otpRecord.used = true;
+  await otpRecord.save();
 
-  let user = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.identifier, identifier))
-    .limit(1);
-
-  if (user.length === 0) {
-    const newUser = await db
-      .insert(usersTable)
-      .values({ identifier })
-      .returning();
-    user = newUser;
+  let user = await User.findOne({ identifier });
+  if (!user) {
+    user = await User.create({ identifier });
   }
 
-  const sessionReq = req as typeof req & { session: { userId?: number } };
-  sessionReq.session.userId = user[0].id;
+  const sessionReq = req as typeof req & { session: { userId?: string } };
+  sessionReq.session.userId = String(user._id);
 
   return res.json({
-    user: { id: user[0].id, identifier: user[0].identifier },
+    user: { id: String(user._id), identifier: user.identifier },
     message: "Login successful",
   });
 });
@@ -93,24 +75,19 @@ router.post("/auth/logout", async (req, res) => {
 });
 
 router.get("/auth/me", async (req, res) => {
-  const sessionReq = req as typeof req & { session: { userId?: number } };
+  const sessionReq = req as typeof req & { session: { userId?: string } };
   const userId = sessionReq.session?.userId;
 
   if (!userId) {
     return res.status(401).json({ error: "Not authenticated" });
   }
 
-  const user = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
-
-  if (user.length === 0) {
+  const user = await User.findById(userId);
+  if (!user) {
     return res.status(401).json({ error: "User not found" });
   }
 
-  return res.json({ id: user[0].id, identifier: user[0].identifier });
+  return res.json({ id: String(user._id), identifier: user.identifier });
 });
 
 export default router;
